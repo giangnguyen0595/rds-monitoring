@@ -1,0 +1,184 @@
+#  OnCall + Grafana + Prometheus Alertmanager 
+
+This project sets up a local monitoring and alerting stack using:
+Grafana, OnCall, Alertmanager.
+Everything runs locally using Docker Compose.
+
+---
+
+## Getting Started
+
+### 1. Create or Update a `.env` File
+
+Set your Grafana admin credentials:
+
+```env
+GRAFANA_ADMIN_USER=<your-username>
+GRAFANA_ADMIN_PASSWORD=<your-password>
+```
+
+### 2. Create a Docker Network
+(If you don't have one already)
+
+```bash
+docker network create grafana_network
+```
+
+### 3. Start All Services
+
+```bash
+docker-compose up -d --build
+```
+
+---
+
+## Enable the OnCall Plugin
+
+Run the following command to enable the Grafana OnCall plugin and configure settings via the Grafana API:
+
+```bash
+curl -X POST 'http://<GRAFANA_USER>:<GRAFANA_PASS>@localhost:3000/api/plugins/grafana-oncall-app/settings' \
+  -H "Content-Type: application/json" \
+  -d '{
+    "enabled": true,
+    "jsonData": {
+      "stackId": 5,
+      "orgId": 100,
+      "onCallApiUrl": "http://engine:8080/",
+      "grafanaUrl": "http://grafana:3000/"
+    }
+  }'
+```
+
+> Replace `<GRAFANA_USER>` and `<GRAFANA_PASS>` with your admin credentials.
+
+---
+
+## Add Users and Create Integration
+
+1. Go to **Administration → Users and Access** to add users and teams.
+2. Navigate to **OnCall → Integrations**
+3. Create a new **Alertmanager integration**.
+4. Copy the **Webhook URL**, which looks like this:
+
+```text
+http://engine:8080/integrations/v1/alertmanager/<your-unique-token>/
+```
+
+7. Repeat the process to create multiple integrations (e.g., oncall-critical, oncall-backend, etc.) to simulate routing by label.
+---
+
+## Configure Alertmanager
+
+Update your `alertmanager.yml` with the webhook URL you copied 
+- Note: Modify the file based on the integration you created
+
+```yaml
+global:
+  resolve_timeout: 5m
+
+route:
+  receiver: 'default-oncall'
+  group_by: ['alertname', 'instance', 'namespace']
+  group_wait: 10s
+  group_interval: 1m
+  repeat_interval: 5m
+
+  routes:
+    - match:
+        severity: critical
+      receiver: 'oncall-critical'
+
+    - match:
+        severity: warning
+      receiver: 'oncall-warning'
+
+receivers:
+  - name: 'oncall-critical'
+    webhook_configs:
+      - url: 'http://engine:8080/integrations/v1/alertmanager/zzuVlWY9mvvtVnpc0Skg2PljB/'
+        send_resolved: true
+
+  - name: 'oncall-warning'
+    webhook_configs:
+      - url: 'http://engine:8080/integrations/v1/alertmanager/99zmnlv0ppJpnG9zK8jwXxgdd/'
+        send_resolved: true
+
+  - name: 'default-oncall'
+    webhook_configs:
+      - url: 'http://engine:8080/integrations/v1/alertmanager/HycW67CC72u1lYkQKrRdy6HLg/'
+        send_resolved: true
+
+```
+
+7. Included Prometheus Alerting Rules
+ You can modify alert thresholds or add new ones in rules.yml
+
+8.  Reload Alertmanager
+
+Apply the updated configuration without restarting everything:
+
+```bash
+docker-compose up -d --force-recreate --no-deps alert-manager prometheus
+```
+
+## Test Your Monitoring Stack
+
+1.  Verify Prometheus Targets
+Go to: http://localhost:9090/targets
+
+Make sure all exporters (e.g., Node Exporter) are up and being scraped.
+
+2. Check Alert Rules Loaded
+In Prometheus UI → http://localhost:9090/rules
+
+You should see your alert groups: InstanceDown, HighMemoryUsage, HighCPUUsage, ...
+
+3. Trigger a Test Alert
+Stop the tester container to simulate a service going down and trigger the alert:
+```bash
+docker stop tester
+```
+4. View Alerts in Grafana
+Open Grafana and navigate to OnCall → Alert Groups to verify that the alert is firing.
+---
+
+
+## ⚠️ Known Issue: Grafana OnCall OSS Insights Panel Parse Error
+
+### Problem Description
+
+When using **Grafana OnCall OSS (self-hosted)** with **Prometheus**, the **Insights** panel in the OnCall plugin may display the following error:
+```promql
+1:1: parse error: unexpected "("
+```
+
+This occurs because the Insights feature includes built-in PromQL queries that assume the presence of Grafana Cloud-specific metrics, such as:
+
+```promql
+(oncall_alert_groups_total |grafanacloud_oncall_instance_alert_groups_total){slug=~"self_hosted_stack"}
+```
+These metrics are not available in self-hosted environments, resulting in a PromQL parse error.
+
+### Alternative Solution
+- Monitor alerts and metrics through the Grafana dashboard connected to Prometheus.
+
+---
+## ⚠️ Limitation: Email Notification Limitation in Grafana OnCall OSS
+
+- The self-hosted version of Grafana OnCall OSS does not support email notifications natively. While users can verify email addresses and set up notification rules in Grafana OnCall OSS, the platform does not provide built-in support for sending email notifications.
+- To implement email notifications in Grafana OnCall OSS, you would need to configure external services or webhooks that handle the email delivery process. This means setting up additional infrastructure or utilizing third-party services to send emails based on the alerts generated by OnCall OSS.
+
+### Alternative solution
+Grafana core alerting (SMTP built-in)
+If email is your only requirement and OnCall isn’t strictly necessary:
+Define alerts and contact points directly in Grafana/Alerting
+
+
+## Documentation & References
+
+- https://grafana.com/docs/oncall/latest/configure/integrations/references/alertmanager/
+- https://grafana.com/docs/oncall/latest/configure/jinja2-templating/
+- https://grafana.com/docs/oncall/latest/configure/escalation-chains-and-routes/
+- https://grafana.com/docs/oncall/latest/configure/integrations/integration-management/
+- https://grafana.com/docs/oncall/latest/manage/notify/

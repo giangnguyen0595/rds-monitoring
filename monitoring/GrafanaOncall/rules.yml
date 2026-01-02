@@ -1,0 +1,102 @@
+groups:
+- name: InstanceDown
+  rules:
+  - alert: InstanceDown
+    expr: up == 0
+    for: 1m
+    labels:
+      severity: critical
+    annotations:
+      summary: "Instance Down: {{ $labels.instance }}"
+      description: "The instance {{ $labels.instance }} is unreachable for more than 1 minute."
+
+- name: HighCPUUsage
+  rules:
+  - alert: HighCpuUsage
+    expr: sum by(instance)(irate(node_cpu_seconds_total{mode="idle"}[5m])) * 100 < 10
+    for: 1m
+    labels:
+      severity: warning
+    annotations:
+      summary: "High CPU Usage on {{ $labels.instance }}"
+      description: "CPU usage on instance {{ $labels.instance }} has been above 90% for the last 5 minutes."
+
+- name: HighMemoryUsage
+  rules:
+  - alert: HighMemoryUsage
+    expr: sum(container_memory_usage_bytes) by (namespace) > 90 * 1024 * 1024 * 1024
+    for: 1m
+    labels:
+      severity: warning
+    annotations:
+      summary: "High Memory Usage in {{ $labels.namespace }}"
+      description: "The {{ $labels.namespace }} namespace is experiencing high memory usage."
+
+- name: HighStorageUsage
+  rules:
+  - alert: HighStorageUsage
+    expr: (node_filesystem_size_bytes - node_filesystem_free_bytes) / node_filesystem_size_bytes > 0.9
+    for: 1m
+    labels:
+      severity: warning
+    annotations:
+      summary: "High Storage Usage on {{ $labels.instance }}"
+      description: "The {{ $labels.instance }} host is experiencing high storage usage."
+
+- name: ContainerDown
+  rules:
+  - alert: ContainerDown
+    expr: absent(container_last_seen{container_label_com_docker_compose_service!=""})
+    for: 30s
+    labels:
+      severity: critical
+    annotations:
+      summary: "Container {{ $labels.name }} is Down"
+      description: "Container {{ $labels.name }} has been down for more than 30 seconds."
+
+- name: PostgreSQLAlerts
+  rules:
+  - alert: PostgreSQLDown
+    expr: absent(up{job=~"postgres_exporter_.*"})
+    for: 2m
+    labels:
+      severity: critical
+    annotations:
+      summary: "PostgreSQL Instance Down: {{ $labels.instance }}"
+      description: "The PostgreSQL instance {{ $labels.instance }} is not responding."
+
+  - alert: HighPostgreSQLConnections
+    expr: pg_stat_activity_count{job=~"postgres_exporter_.*"} > 100
+    for: 5m
+    labels:
+      severity: warning
+    annotations:
+      summary: "High PostgreSQL Connections on {{ $labels.instance }}"
+      description: "The PostgreSQL instance {{ $labels.instance }} has more than 100 active connections."
+
+  - alert: SlowPostgreSQLQueries
+    expr: rate(pg_stat_statements_total_time[5m]) > 5
+    for: 5m
+    labels:
+      severity: warning
+    annotations:
+      summary: "Slow Queries Detected on {{ $labels.instance }}"
+      description: "PostgreSQL on {{ $labels.instance }} has slow queries running longer than 5 seconds."
+
+  - alert: HighPostgreSQLReplicationLag
+    expr: pg_replication_lag > 100
+    for: 5m
+    labels:
+      severity: warning
+    annotations:
+      summary: "High Replication Lag in {{ $labels.instance }}"
+      description: "PostgreSQL replication lag on {{ $labels.instance }} is greater than 100 seconds."
+
+  - alert: LowPostgreSQLCacheHitRatio
+    expr: pg_stat_database_blks_hit / (pg_stat_database_blks_hit + pg_stat_database_blks_read) < 0.98
+    for: 5m
+    labels:
+      severity: warning
+    annotations:
+      summary: "Low Cache Hit Ratio on {{ $labels.instance }}"
+      description: "The PostgreSQL cache hit ratio on {{ $labels.instance }} has dropped below 98%."
